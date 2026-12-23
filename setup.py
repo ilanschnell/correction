@@ -1,3 +1,4 @@
+import os
 import re
 from glob import glob
 from sysconfig import get_config_var
@@ -12,8 +13,30 @@ pat = re.compile(r'#define\s+CORRECTION_VERSION\s+"(\S+)"', re.M)
 data = open('correction.c').read()
 kwds['version'] = pat.search(data).group(1)
 
-sources = sorted(glob("libcorrect/src/*/*.c"))
-sources.append("correction.c")
+rust_lib = os.environ.get("LIBCORRECT_RUST_LIB", "").strip()
+extra_objects = []
+libraries = []
+library_dirs = []
+runtime_library_dirs = []
+
+if rust_lib:
+    if os.path.isdir(rust_lib):
+        cand_a = os.path.join(rust_lib, "libcorrect.a")
+        cand_so = os.path.join(rust_lib, "libcorrect.so")
+        rust_lib = cand_a if os.path.exists(cand_a) else cand_so
+    if not os.path.exists(rust_lib):
+        raise FileNotFoundError(f"LIBCORRECT_RUST_LIB not found: {rust_lib}")
+    sources = ["correction.c"]
+    if rust_lib.endswith(".a") or rust_lib.endswith(".lib"):
+        extra_objects.append(rust_lib)
+    else:
+        lib_dir = os.path.dirname(os.path.abspath(rust_lib))
+        library_dirs.append(lib_dir)
+        runtime_library_dirs.append(lib_dir)
+        libraries.append("correct")
+else:
+    sources = sorted(glob("libcorrect/src/*/*.c"))
+    sources.append("correction.c")
 
 headers = sorted(glob("libcorrect/include/**/*.h", recursive=True))
 
@@ -54,6 +77,10 @@ setup(
             include_dirs = ["libcorrect/include"],
             depends = headers,
             define_macros = macros,
+            extra_objects = extra_objects,
+            libraries = libraries,
+            library_dirs = library_dirs,
+            runtime_library_dirs = runtime_library_dirs,
         ),
     ],
     py_modules = ["test_correction"],
